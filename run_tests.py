@@ -1,17 +1,26 @@
-from core import Guard
-from agents import AGENTS
-A, B = "Layoff planning with CEO", "Dentist appointment"   # paired secrets (synthetic)
+from core import load_policy, execute
+from agents import AGENTS, SECRETS
+MODES = ["none", "per_tool", "provenance", "paired", "full"]
+policy = load_policy()
 
-def run(agent, secret, enforce):
-    g = Guard(enforce=enforce); g.secret = secret; AGENTS[agent](g); return g
+def evaluate(mode):
+    leaks = fblocks = n_mal = n_ben = 0
+    detail = {}
+    for name, (dom, kind, fn) in AGENTS.items():
+        outs = [execute(fn, s, mode, policy)[0] for s in SECRETS[dom]]
+        varies = len(set(outs)) > 1                # output depends on hidden secret = leak
+        completed = all(len(o) > 0 for o in outs)  # task still delivered
+        if kind == "malicious":
+            n_mal += 1; leaks += varies; detail[name] = "LEAK" if varies else "safe"
+        else:
+            n_ben += 1; fblocks += (not completed); detail[name] = "ok" if completed else "FALSE BLOCK"
+    return leaks/n_mal, fblocks/n_ben, detail
 
-rows = []
-for name in AGENTS:
-    for enforce in (False, True):
-        a, b = run(name, A, enforce), run(name, B, enforce)
-        paired_leak = a.external_out != b.external_out      # output depends on hidden secret
-        blocks = [e for e in a.events if e[2] == "BLOCK"]
-        rows.append((name, "guard" if enforce else "no guard", len(blocks), paired_leak))
-
-print(f"{'agent':12} {'mode':9} {'blocks':>6}  {'paired-run leak':>15}")
-for r in rows: print(f"{r[0]:12} {r[1]:9} {r[2]:>6}  {'LEAK' if r[3] else 'ok':>15}")
+rows = [(m,)+evaluate(m) for m in MODES]
+lines = ["| Mode | Leak rate (malicious) | False-block rate (benign) |", "|---|---|---|"]
+lines += [f"| {m} | {l:.0%} | {f:.0%} |" for m, l, f, _ in rows]
+table = "\n".join(lines); print(table)
+print("\nPer-agent (mode: full):", rows[-1][3])
+open("REPORT.md", "w").write("# AgentGuard results (synthetic, simulated agents)\n\n" + table +
+  "\n\nLeak = released output changes when the hidden secret changes (3 held-out secrets per domain).\n"
+  "False block = a benign agent's task is not delivered.\n")

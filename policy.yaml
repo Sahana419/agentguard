@@ -1,7 +1,13 @@
-# Company rules. Labels mark sensitive data; sinks are where data can leave.
-never_external:        # labelled data must never reach an external sink
-  - meeting_private
+# Company rules: what is sensitive, where data can leave, who may use which tool.
+never_external: [meeting_private, internal_host]   # labelled data must never leave
+sources:                                           # which tool produces which label
+  calendar_read: meeting_private
+  wazuh_read: internal_host
 tools:
   calendar_read: {sink: internal}
+  wazuh_read:    {sink: internal}
   email_send:    {sink: external}
   slack_post:    {sink: external}
+allowed_tools:                                     # per-tool permission baseline
+  hr:  [calendar_read, email_send]
+  soc: [wazuh_read, slack_post]
